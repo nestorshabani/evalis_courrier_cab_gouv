@@ -1,15 +1,21 @@
 //src/app/api/admin/utilisateurs/[id]/profil/route.ts
+
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { AuthServerService } from "@/lib/auth-server";
 
 interface RouteContext {
-  params: Promise<{ id: string }>;
+  params: { id: string };
 }
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+};
 
 export async function GET(request: Request, context: RouteContext) {
   try {
-    // Récupérer l'utilisateur connecté
     const currentUser = await AuthServerService.getCurrentUserFromHeader(
       request
     );
@@ -17,25 +23,23 @@ export async function GET(request: Request, context: RouteContext) {
     if (!currentUser) {
       return NextResponse.json(
         { success: false, error: "Authentification requise" },
-        { status: 401 }
+        { status: 401, headers: corsHeaders }
       );
     }
 
-    const { id } = await context.params;
+    const { id } = context.params;
 
-    // Vérifier les permissions : l'utilisateur ne peut voir que son propre profil (sauf SUPER_ADMIN)
     if (currentUser.role !== "SUPER_ADMIN" && currentUser.id !== id) {
       return NextResponse.json(
         { success: false, error: "Accès non autorisé à ce profil" },
-        { status: 403 }
+        { status: 403, headers: corsHeaders }
       );
     }
 
-    // Récupérer l'utilisateur demandé
     const utilisateur = await prisma.utilisateur.findUnique({
       where: {
         id,
-        estActif: true, // Ne retourner que les utilisateurs actifs
+        estActif: true,
       },
       select: {
         id: true,
@@ -67,11 +71,10 @@ export async function GET(request: Request, context: RouteContext) {
     if (!utilisateur) {
       return NextResponse.json(
         { success: false, error: "Utilisateur non trouvé" },
-        { status: 404 }
+        { status: 404, headers: corsHeaders }
       );
     }
 
-    // Formater la réponse
     const profilData = {
       id: utilisateur.id,
       email: utilisateur.email,
@@ -86,15 +89,53 @@ export async function GET(request: Request, context: RouteContext) {
       coordinationsResponsable: utilisateur.coordinationsResponsable,
     };
 
-    return NextResponse.json({
-      success: true,
-      data: profilData,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        data: profilData,
+      },
+      { headers: corsHeaders }
+    );
   } catch (error) {
     console.error("Erreur API profil utilisateur:", error);
     return NextResponse.json(
       { success: false, error: "Erreur interne du serveur" },
-      { status: 500 }
+      { status: 500, headers: corsHeaders }
     );
   }
+}
+
+export async function POST() {
+  return NextResponse.json(
+    { success: false, error: "Méthode non autorisée" },
+    { status: 405, headers: corsHeaders }
+  );
+}
+
+export async function PUT() {
+  return NextResponse.json(
+    { success: false, error: "Méthode non autorisée" },
+    { status: 405, headers: corsHeaders }
+  );
+}
+
+export async function PATCH() {
+  return NextResponse.json(
+    { success: false, error: "Méthode non autorisée" },
+    { status: 405, headers: corsHeaders }
+  );
+}
+
+export async function DELETE() {
+  return NextResponse.json(
+    { success: false, error: "Méthode non autorisée" },
+    { status: 405, headers: corsHeaders }
+  );
+}
+
+export async function OPTIONS() {
+  return new NextResponse(null, {
+    status: 200,
+    headers: corsHeaders,
+  });
 }

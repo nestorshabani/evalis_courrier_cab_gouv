@@ -1,4 +1,3 @@
-// src/lib/auth.ts
 import { SignJWT, jwtVerify } from "jose";
 import { PrismaClient, RoleUtilisateur } from "@prisma/client";
 import bcrypt from "bcryptjs";
@@ -10,6 +9,7 @@ const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET ||
     "votre-cle-secrete-super-longue-pour-la-securite-absolue-du-systeme-gouvernorat-2024"
 );
+
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_DURATION = 15 * 60 * 1000;
 const TOKEN_EXPIRY = "2h";
@@ -182,7 +182,7 @@ export class AuthService {
       });
 
       const fakeHash = "$2a$12$fakeHashForTimingProtection.fake";
-      await bcrypt.compare("dummy-password", fakeHash);
+      await bcrypt.compare("dummy-password-for-timing", fakeHash);
 
       if (!user) {
         const remaining = this.recordFailedAttempt(cleanEmail);
@@ -219,17 +219,18 @@ export class AuthService {
 
       await this.auditLogin(user);
 
-      const userResult: User = { ...user };
+      const { motDePasse: _, ...userResult } = user;
       const token = await this.createToken(userResult);
 
       return { success: true, user: userResult, token };
     } catch (_error) {
+      console.error("Erreur lors de la vérification des identifiants:", _error);
       return { success: false, error: "Erreur technique. Veuillez réessayer." };
     }
   }
 
   static async createToken(user: User): Promise<string> {
-    const payload = {
+    const payload: TokenPayload = {
       userId: user.id,
       email: user.email,
       nom: user.nom,
@@ -254,7 +255,7 @@ export class AuthService {
       const data = payload as TokenPayload;
 
       if (
-        data.iss !== "cabinet-gouverneur-maniema" ||
+        data.iss !== "cabinet-gouverneur" ||
         data.aud !== "application-cabinet"
       )
         return null;
@@ -265,9 +266,10 @@ export class AuthService {
         id: data.userId,
         email: data.email,
         nom: data.nom,
-        prenom: data.prenom,
+        prenom: data.prenom || null,
+        telephone: null,
         role: data.role,
-        coordinationId: data.coordinationId,
+        coordinationId: data.coordinationId || null,
         estActif: true,
       };
     } catch {
@@ -287,9 +289,7 @@ export class AuthService {
           agentUtilisateur: "Next.js-Client",
         },
       });
-    } catch (_error) {
-      // ignoré
-    }
+    } catch (_error) {}
   }
 
   static async auditLogout(user: User): Promise<void> {
@@ -304,14 +304,14 @@ export class AuthService {
           agentUtilisateur: "Next.js-Client",
         },
       });
-    } catch (_error) {
-      // ignoré
-    }
+    } catch (_error) {}
   }
 
   static async logout(): Promise<void> {
     try {
-      console.log("Déconnexion effectuée avec succès");
+      console.log(
+        "Déconnexion effectuée avec succès (Server-side placeholder)"
+      );
     } catch (_error) {
       console.error("Erreur lors du processus de déconnexion:", _error);
       throw _error;
@@ -330,11 +330,9 @@ export class AuthService {
         throw new Error(`HTTP ${response.status}`);
       }
 
-      const result = await response.json();
+      const result: AuthResult = await response.json();
 
-      // STOCKER LE TOKEN DANS LOCALSTORAGE
       if (result.success && result.token) {
-        // Stocker dans localStorage pour usage côté client
         if (typeof window !== "undefined") {
           localStorage.setItem("auth-token", result.token);
           console.log("✅ Token stocké dans localStorage");
@@ -353,7 +351,6 @@ export class AuthService {
 
   static async clientLogout(): Promise<void> {
     try {
-      //  NETTOYER LOCALSTORAGE AUSSI
       if (typeof window !== "undefined") {
         localStorage.removeItem("auth-token");
         console.log("✅ Token supprimé de localStorage");
@@ -364,7 +361,7 @@ export class AuthService {
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        console.warn(`Logout API call failed with HTTP ${response.status}`);
       }
     } catch (_error) {
       console.error("Erreur déconnexion API:", _error);
@@ -373,7 +370,6 @@ export class AuthService {
 
   static async clientGetCurrentUser(): Promise<User | null> {
     try {
-      // RÉCUPÉRER DEPUIS LOCALSTORAGE
       let token: string | null = null;
       if (typeof window !== "undefined") {
         token = localStorage.getItem("auth-token");
@@ -391,7 +387,12 @@ export class AuthService {
         },
       });
 
-      if (!res.ok) return null;
+      if (!res.ok) {
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("auth-token");
+        }
+        return null;
+      }
 
       const data = await res.json();
       return data.user || null;

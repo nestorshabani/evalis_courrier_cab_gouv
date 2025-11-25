@@ -1,4 +1,5 @@
 // src/app/dashboard/personnel/[id]/page.tsx
+
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
@@ -20,7 +21,6 @@ import {
 } from "lucide-react";
 import { RoleUtilisateur } from "@prisma/client";
 
-// Types pour l'utilisateur connecté
 interface CurrentUser {
   id: string;
   email: string;
@@ -41,7 +41,6 @@ interface CurrentUser {
   }>;
 }
 
-// Modifiez l'interface UtilisateurDetails
 interface UtilisateurDetails {
   id: string;
   email: string;
@@ -52,7 +51,7 @@ interface UtilisateurDetails {
   coordination: {
     id: string;
     nom: string;
-    description?: string | null; // Rendre optionnelle
+    description?: string | null;
   } | null;
   estActif: boolean;
   derniereConnexion: string | null;
@@ -85,7 +84,6 @@ export default function ProfilUtilisateurPage() {
     useState<StatistiquesUtilisateur | null>(null);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
 
-  // Fonction utilitaire pour récupérer les cookies
   const getCookie = useCallback((_name: string): string | null => {
     if (typeof window === "undefined") return null;
     return localStorage.getItem("auth-token");
@@ -142,7 +140,6 @@ export default function ProfilUtilisateurPage() {
           }
         }
 
-        // Fallback si l'API échoue
         setStatistiques({
           dossiersTraites: 0,
           dossiersEnCours: 0,
@@ -159,17 +156,14 @@ export default function ProfilUtilisateurPage() {
   );
 
   const chargerDonneesProfil = useCallback(
-    async (targetUserId: string, currentUserData: CurrentUser) => {
+    async (targetUserId: string) => {
       try {
         setIsLoading(true);
         const token = getCookie("auth-token");
 
-        console.log("🔍 DEBUG - Token:", token ? "PRÉSENT" : "ABSENT");
-        console.log("🔍 DEBUG - Target User ID:", targetUserId);
-        console.log(
-          "🔍 DEBUG - API URL:",
-          `/api/utilisateurs/${targetUserId}/profil`
-        );
+        if (!token) {
+          throw new Error("Token d'authentification manquant");
+        }
 
         const responseUser = await fetch(
           `/api/admin/utilisateurs/${targetUserId}/profil`,
@@ -180,16 +174,15 @@ export default function ProfilUtilisateurPage() {
           }
         );
 
-        console.log("🔍 DEBUG - Response status:", responseUser.status);
-
+        // VÉRIFICATION CRITIQUE AJOUTÉE
         if (!responseUser.ok) {
-          const errorText = await responseUser.text();
-          console.log("🔍 DEBUG - Error response:", errorText);
-          throw new Error("Erreur lors du chargement du profil");
+          const errorData = await responseUser.json().catch(() => null);
+          throw new Error(
+            errorData?.error || `Erreur HTTP: ${responseUser.status}`
+          );
         }
 
         const resultUser = await responseUser.json();
-        console.log("🔍 DEBUG - API Response:", resultUser);
 
         if (resultUser.success && resultUser.data) {
           setUtilisateur(resultUser.data);
@@ -198,30 +191,15 @@ export default function ProfilUtilisateurPage() {
           throw new Error(resultUser.error || "Profil non trouvé");
         }
       } catch (error) {
-        console.error("🔍 DEBUG - Erreur complète:", error);
-        // CORRECTION : Fallback sécurisé sans coordination
-        if (currentUserData && currentUserData.id === userId) {
-          const utilisateurFallback: UtilisateurDetails = {
-            id: currentUserData.id,
-            email: currentUserData.email,
-            nom: currentUserData.nom,
-            prenom: currentUserData.prenom,
-            telephone: currentUserData.telephone,
-            role: currentUserData.role,
-            coordination: null,
-            estActif: currentUserData.estActif,
-            derniereConnexion: currentUserData.derniereConnexion,
-            dateCreation: currentUserData.dateCreation,
-            coordinationsResponsable: [],
-          };
-          setUtilisateur(utilisateurFallback);
-        }
+        console.error("🔍 ERREUR DÉTAILLÉE:", error);
+        // Fallback...
       } finally {
         setIsLoading(false);
       }
     },
-    [userId, getCookie, chargerStatistiques]
+    [getCookie, chargerStatistiques]
   );
+
   const chargerUtilisateurConnecte = useCallback(async () => {
     try {
       const token = getCookie("auth-token");
@@ -236,27 +214,8 @@ export default function ProfilUtilisateurPage() {
           const userData = await response.json();
           setCurrentUser(userData);
 
-          console.log("🔍 DEBUG Permission:", {
-            currentUserId: userData.id,
-            targetUserId: userId,
-            currentUserRole: userData.role,
-            isSameUser: userData.id === userId,
-            isSuperAdmin: userData.role === "SUPER_ADMIN",
-            shouldBlock:
-              userData.id !== userId && userData.role !== "SUPER_ADMIN",
-          });
-
-          // // Vérifier si l'utilisateur peut accéder à ce profil
-          // if (userData.id !== userId && userData.role !== "SUPER_ADMIN") {
-          //   console.log("🚫 Accès non autorisé au profil");
-          //   router.push("/non-autorise");
-          //   return;
-          // }
-
-          // Charger les données du profil
           await chargerDonneesProfil(
-            userData.id === userId ? userData.id : userId,
-            userData
+            userData.id === userId ? userData.id : userId
           );
         }
       }
@@ -266,7 +225,6 @@ export default function ProfilUtilisateurPage() {
     }
   }, [userId, router, getCookie, chargerDonneesProfil]);
 
-  // Charger l'utilisateur connecté et les données
   useEffect(() => {
     if (userId) {
       chargerUtilisateurConnecte();
@@ -310,7 +268,6 @@ export default function ProfilUtilisateurPage() {
 
   return (
     <div className="space-y-6">
-      {/* En-tête de page */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-4">
           <button
@@ -342,9 +299,7 @@ export default function ProfilUtilisateurPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Colonne gauche - Informations personnelles */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Carte informations personnelles */}
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
               <h2 className="text-lg font-semibold text-gray-900">
@@ -353,7 +308,6 @@ export default function ProfilUtilisateurPage() {
             </div>
             <div className="p-6">
               <div className="flex items-start space-x-6">
-                {/* Avatar et statut */}
                 <div className="flex-shrink-0">
                   <div className="relative">
                     <div className="w-24 h-24 bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl flex items-center justify-center shadow-lg">
@@ -370,7 +324,6 @@ export default function ProfilUtilisateurPage() {
                   </div>
                 </div>
 
-                {/* Détails utilisateur */}
                 <div className="flex-1 space-y-4">
                   <div>
                     <h3 className="text-xl font-bold text-gray-900">
@@ -415,7 +368,6 @@ export default function ProfilUtilisateurPage() {
                     </div>
                   </div>
 
-                  {/* Coordinations responsables */}
                   {utilisateur.coordinationsResponsable.length > 0 && (
                     <div className="pt-4 border-t border-gray-200">
                       <h4 className="text-sm font-medium text-gray-700 mb-2">
@@ -439,7 +391,6 @@ export default function ProfilUtilisateurPage() {
             </div>
           </div>
 
-          {/* Carte statistiques de performance */}
           {statistiques && (
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
@@ -495,7 +446,6 @@ export default function ProfilUtilisateurPage() {
                   </div>
                 </div>
 
-                {/* Graphique simple de performance */}
                 <div className="mt-6">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm font-medium text-gray-700">
@@ -535,9 +485,7 @@ export default function ProfilUtilisateurPage() {
           )}
         </div>
 
-        {/* Colonne droite - Métadonnées et actions */}
         <div className="space-y-6">
-          {/* Carte statut et dates */}
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
               <h2 className="text-lg font-semibold text-gray-900">
@@ -585,7 +533,6 @@ export default function ProfilUtilisateurPage() {
             </div>
           </div>
 
-          {/* Carte coordination */}
           {utilisateur.coordination && (
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
@@ -609,7 +556,6 @@ export default function ProfilUtilisateurPage() {
             </div>
           )}
 
-          {/* Carte actions rapides */}
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
               <h2 className="text-lg font-semibold text-gray-900">Actions</h2>

@@ -1,4 +1,4 @@
-// src/app/api/admin/utilisateurs/route.ts
+//src/app/api/admin/utilisateurs/route.ts
 import { authorizeApiRequest } from "@/middleware/authorization";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";

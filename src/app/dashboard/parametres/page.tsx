@@ -1,6 +1,5 @@
 //src/app/dashboard/parametres/page.tsx
 
-//src/app/dashboard/parametres/page.tsx
 "use client";
 
 import { useState, useEffect } from "react";

@@ -201,6 +201,14 @@ const API_AUTH_CONFIG: {
     ressource: "utilisateurs",
     action: "read",
   },
+  "/api/admin/utilisateurs/[id]/profil": {
+    ressource: "utilisateurs",
+    action: "read",
+  },
+  "GET:/api/admin/utilisateurs/[id]/profil": {
+    ressource: "utilisateurs",
+    action: "read",
+  },
   "/api/personnel": {
     ressource: "utilisateurs",
     action: "read",
@@ -619,18 +627,15 @@ export async function authorizeApiRequest(
       },
       { status: 401 }
     );
-  } // CORRECTION PRINCIPALE : Exempter le SUPER_ADMIN de la vérification détaillée
+  }
 
+  // CORRECTION CRITIQUE : SUPER_ADMIN peut accéder à toutes les routes
   if (userContext.role === RoleUtilisateur.SUPER_ADMIN) {
-    // Le SUPER_ADMIN a un accès total à toutes les API configurées
-    const authConfig = findAuthConfig(pathname, method);
-    if (authConfig) {
-      const response = NextResponse.next();
-      response.headers.set("X-Permission-Checked", "true");
-      response.headers.set("X-Allowed-Ressource", authConfig.ressource);
-      response.headers.set("X-Allowed-Action", authConfig.action);
-      return null; // Accès autorisé
-    }
+    const response = NextResponse.next();
+    response.headers.set("X-Permission-Checked", "true");
+    response.headers.set("X-Allowed-Ressource", "super-admin-bypass");
+    response.headers.set("X-Allowed-Action", "all");
+    return null;
   }
 
   const authConfig = findAuthConfig(pathname, method);
