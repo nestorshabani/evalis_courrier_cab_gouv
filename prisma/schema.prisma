@@ -1,0 +1,609 @@
+// schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+
+model ParametresSysteme {
+  id                      String   @id @default(cuid())
+  
+  // Général
+  nomCabinet              String   @default("Cabinet du Gouverneur")
+  langue                  String   @default("fr")
+  fuseauHoraire           String   @default("Africa/Lubumbashi")
+  
+  // Sécurité
+  complexiteMdp           Boolean  @default(true)
+  expirationMdp           Int      @default(90) // jours
+  verifDeuxFacteurs       Boolean  @default(false)
+  tentativesMaxConnexion  Int      @default(5)
+  dureeVerrouillageCompte Int      @default(30) // minutes
+  
+  // Notifications
+  notifNouveauxDossiers   Boolean  @default(true)
+  notifRetards            Boolean  @default(true)
+  notifRapports           Boolean  @default(true)
+  notifValidations        Boolean  @default(true)
+  
+  // Système
+  tailleMaxFichier        Int      @default(10) // MB
+  autoSauvegarde          Boolean  @default(true)
+  frequenceSauvegarde     Int      @default(24) // heures
+  retentionLogs           Int      @default(365) // jours
+  
+  // Délais par défaut
+  delaiAttributionDefaut  Int      @default(2)  // jours
+  delaiTraitementDefaut   Int      @default(7)  // jours
+  delaiValidationDefaut   Int      @default(2)  // jours
+  
+  // Workflow
+  creationAutoDossiers    Boolean  @default(false)
+  notificationsEmail      Boolean  @default(true)
+  relancesAutomatiques    Boolean  @default(true)
+  
+  dateCreation            DateTime @default(now())
+  dateMiseAJour           DateTime @updatedAt
+  
+  @@map("parametres_systeme")
+}
+
+model Utilisateur {
+  id                              String                    @id @default(cuid())
+  email                           String                    @unique
+  motDePasse                      String
+  nom                             String
+  prenom                          String?
+  telephone                       String?
+  role                            RoleUtilisateur
+  coordinationId                  String?
+  estActif                        Boolean                   @default(true)
+  derniereConnexion               DateTime?
+  dateCreation                    DateTime                  @default(now())
+  dateMiseAJour                   DateTime                  @updatedAt
+  blocageJusquA                   DateTime?
+  expirationTokenReinitialisation DateTime?
+  tentativesConnexion             Int                       @default(0)
+  tokenReinitialisation           String?
+  
+  coordinationsResponsable        Coordination[]            @relation("CoordinationResponsable")
+  
+  actionsTraitement               ActionTraitement[]
+  configurationsUtilisateur       ConfigurationUtilisateur?
+  documentsProduits               Document[]
+  dossiersAssignes                Dossier[]                 @relation("DossiersAssignes")
+  dossiersTraites                 Dossier[]                 @relation("DossiersTraites")
+  dossiersArchives                Dossier[]                 @relation("DossiersArchives")
+  journauxAudit                   JournalAudit[]
+  notifications                   Notification[]
+  courriersEnregistres            Courrier[]                @relation("CourriersEnregistres")
+  coordination                    Coordination?             @relation(fields: [coordinationId], references: [id])
+
+  // Relation avec Evenement
+  evenementsCrees                 Evenement[]               @relation("EvenementsCreateur")
+
+  @@index([email])
+  @@index([role])
+  @@index([coordinationId])
+  @@map("utilisateurs")
+}
+
+model Coordination {
+  id                  String               @id @default(cuid())
+  nom                 String               @unique
+  description         String?
+  responsableId       String?
+  email               String?              
+  telephone           String?              
+  couleur             String?
+  ordreAffichage      Int?
+  dateCreation        DateTime             @default(now())
+  dateMiseAJour       DateTime             @updatedAt
+  
+  responsable         Utilisateur?         @relation("CoordinationResponsable", fields: [responsableId], references: [id], onDelete: SetNull)
+  
+  configurationsDelai ConfigurationDelai[]
+  dossiers            Dossier[]
+  utilisateurs        Utilisateur[]
+  courriersProposes   Courrier[]           @relation("CourriersCoordinationProposee")
+
+  // Relation avec Evenement
+  evenements          Evenement[]          @relation("EvenementsCoordination")
+
+  @@map("coordinations")
+}
+
+model Courrier {
+  id                    String              @id @default(cuid())
+  numero                String              @unique
+  type                  TypeCourrier        @default(ENTRANT)
+  objet                 String
+  description           String?
+  typeExpediteur        TypeExpediteur
+  nomExpediteur         String
+  contactExpediteur     String?
+  adresseExpediteur     String?
+  coordinationProposeeId String?            // Suggestion automatique uniquement
+  enregistreParId       String
+  statut                StatutCourrier      @default(EN_ATTENTE)
+  priorite              PrioriteCourrier    @default(NORMAL)
+  dateDepot             DateTime            @default(now())
+  dateReception         DateTime            @default(now())
+  dateCreation          DateTime            @default(now())
+  dateMiseAJour         DateTime            @updatedAt
+  motsCles              String[]
+  commentaires          String?
+  
+  dossierCree           Dossier?            @relation("CourrierOrigineDuDossier")
+  
+  coordinationProposee  Coordination?       @relation("CourriersCoordinationProposee", fields: [coordinationProposeeId], references: [id])
+  enregistrePar         Utilisateur         @relation("CourriersEnregistres", fields: [enregistreParId], references: [id], onDelete: Cascade)
+  documents             DocumentCourrier[]
+  actionsTraitement     ActionTraitement[]
+  notifications         Notification[]
+
+  @@index([numero])
+  @@index([dateReception])
+  @@index([statut])
+  @@index([coordinationProposeeId])
+  @@index([typeExpediteur])
+  @@index([enregistreParId])
+  @@map("courriers")
+}
+
+model Dossier {
+  id                     String              @id @default(cuid())
+  numero                 String              @unique
+  objet                  String
+  description            String?
+  typeExpediteur         TypeExpediteur
+  nomExpediteur          String
+  contactExpediteur      String?
+  statut                 StatutDossier       @default(ATTENTE_ATTRIBUTION)
+  priorite               PrioriteDossier     @default(NORMAL)
+  coordinationId         String              // Coordination définitive attribuée par Directeur Cabinet
+  assigneAId             String?             // Personne spécifique assignée
+  traiteParId            String?
+  dateDepot              DateTime            @default(now())
+  dateEnregistrement     DateTime            @default(now())
+  dateAttribution        DateTime?           // Quand le Directeur Cabinet attribue
+  datePriseEnCharge      DateTime?           // Quand le conseiller prend en charge
+  dateSoumission         DateTime?           // Soumission pour validation
+  dateValidation         DateTime?           // Décision finale
+  dateCloture            DateTime?
+  recommandation         TypeRecommandation?
+  decisionFinale         String?
+  dateCreation           DateTime            @default(now())
+  dateMiseAJour          DateTime            @updatedAt
+  adresseExpediteur      String?
+  commentairesValidation String?
+  dateDerniereRelance    DateTime?
+  delaiAttributionMax    Int?                // Défini par le Directeur Cabinet
+  delaiTraitementMax     Int?                // Défini par le Directeur Cabinet  
+  delaiValidationMax     Int?
+  estEnRetard            Boolean             @default(false)
+  motifsRetard           String?
+  motsCles               String[]
+  nombreRelances         Int                 @default(0)
+  
+  statutArchivage        StatutArchivage?
+  dateArchivage          DateTime?
+  motifArchivage         String?
+  dureeConservation      Int?
+  dateDestructionPrevue  DateTime?
+  archiveParId           String?
+  estArchive             Boolean             @default(false)
+  
+  courrierOrigine        Courrier?           @relation("CourrierOrigineDuDossier", fields: [courrierOrigineId], references: [id], onDelete: Cascade)
+  courrierOrigineId      String?             @unique
+  
+  actionsTraitement      ActionTraitement[]
+  documents              Document[]
+  assigneA               Utilisateur?        @relation("DossiersAssignes", fields: [assigneAId], references: [id], onDelete: Cascade)
+  coordination           Coordination        @relation(fields: [coordinationId], references: [id])
+  traitePar              Utilisateur?        @relation("DossiersTraites", fields: [traiteParId], references: [id], onDelete: Cascade)
+  notifications          Notification[]
+  
+  archivePar             Utilisateur?        @relation("DossiersArchives", fields: [archiveParId], references: [id], onDelete: Cascade)
+
+  @@index([numero])
+  @@index([dateDepot])
+  @@index([statut])
+  @@index([assigneAId])
+  @@index([coordinationId])
+  @@index([statut, dateCreation])
+  @@index([estEnRetard])
+  @@index([priorite, statut])
+  @@index([statutArchivage])
+  @@index([dateArchivage])
+  @@index([dateDestructionPrevue])
+  @@index([estArchive])
+  @@map("dossiers")
+}
+
+model DocumentCourrier {
+  id              String               @id @default(cuid())
+  nomFichier      String
+  cheminFichier   String
+  typeDocument    TypeDocumentCourrier
+  taille          Int
+  courrierId      String
+  dateCreation    DateTime             @default(now())
+  
+  courrier        Courrier             @relation(fields: [courrierId], references: [id], onDelete: Cascade)
+
+  @@index([courrierId])
+  @@map("documents_courrier")
+}
+
+model Document {
+  id                     String       @id @default(cuid())
+  type                   TypeDocument
+  titre                  String
+  contenu                String?
+  cheminFichier          String?
+  dossierId              String
+  auteurId               String
+  estValide              Boolean      @default(false)
+  validePar              String?
+  dateValidation         DateTime?
+  dateCreation           DateTime     @default(now())
+  dateMiseAJour          DateTime     @updatedAt
+  commentairesValidation String?
+  documentParentId       String?
+  estVersionCourante     Boolean      @default(true)
+  formatFichier          String?
+  tailleFichier          Int?
+  version                Int          @default(1)
+  auteur                 Utilisateur  @relation(fields: [auteurId], references: [id], onDelete: Cascade)
+  dossier                Dossier      @relation(fields: [dossierId], references: [id], onDelete: Cascade)
+
+  @@index([dossierId])
+  @@index([auteurId])
+  @@index([type, dateCreation])
+  @@map("documents")
+}
+
+model ActionTraitement {
+  id                     String               @id @default(cuid())
+  typeAction             TypeActionTraitement
+  description            String?
+  dossierId              String?
+  courrierId             String?
+  utilisateurId          String
+  dureeTraitement        Int?
+  dateDebut              DateTime?
+  dateFin                DateTime?
+  dateCreation           DateTime             @default(now())
+  details                Json?
+  difficultesRencontrees String?
+  efficaciteScore        Int?
+  dossier                Dossier?             @relation(fields: [dossierId], references: [id], onDelete: Cascade)
+  courrier               Courrier?            @relation(fields: [courrierId], references: [id], onDelete: Cascade)
+  utilisateur            Utilisateur          @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  @@index([dossierId])
+  @@index([courrierId])
+  @@index([utilisateurId])
+  @@index([typeAction])
+  @@index([dateCreation])
+  @@map("actions_traitement")
+}
+
+model Notification {
+  id            String           @id @default(cuid())
+  type          TypeNotification
+  titre         String
+  message       String
+  estLue        Boolean          @default(false)
+  utilisateurId String
+  dossierId     String?
+  courrierId    String?
+  evenementId   String?
+  dateCreation  DateTime         @default(now())
+  dateLecture   DateTime?
+  donnees       Json?
+  urgence       NiveauUrgence    @default(MOYEN)
+  dossier       Dossier?         @relation(fields: [dossierId], references: [id], onDelete: Cascade)
+  courrier      Courrier?        @relation(fields: [courrierId], references: [id], onDelete: Cascade)
+  evenement     Evenement?       @relation(fields: [evenementId], references: [id], onDelete: Cascade)
+  utilisateur   Utilisateur      @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  @@index([utilisateurId])
+  @@index([dossierId])
+  @@index([courrierId])
+  @@index([evenementId])
+  @@index([estLue])
+  @@index([dateCreation])
+  @@index([urgence, dateCreation])
+  @@map("notifications")
+}
+
+model ConfigurationDelai {
+  id                  String       @id @default(cuid())
+  coordinationId      String
+  typeDossier         String?
+  delaiAttributionMax Int
+  delaiTraitementMax  Int
+  delaiValidationMax  Int
+  actif               Boolean      @default(true)
+  dateCreation        DateTime     @default(now())
+  dateMiseAJour       DateTime     @updatedAt
+  coordination        Coordination @relation(fields: [coordinationId], references: [id], onDelete: Cascade)
+
+  @@unique([coordinationId, typeDossier])
+  @@map("configurations_delai")
+}
+
+model ConfigurationUtilisateur {
+  id                 String      @id @default(cuid())
+  utilisateurId      String      @unique
+  langue             String      @default("fr")
+  fuseauHoraire      String      @default("Africa/Lubumbashi")
+  notificationsEmail Boolean     @default(true)
+  notificationsPush  Boolean     @default(true)
+  themeSombre        Boolean     @default(false)
+  widgetsTableauBord Json?
+  dateCreation       DateTime    @default(now())
+  dateMiseAJour      DateTime    @updatedAt
+  utilisateur        Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  @@map("configurations_utilisateur")
+}
+
+model RapportPerformance {
+  id                    String         @id @default(cuid())
+  periode               PeriodeRapport
+  dateDebut             DateTime
+  dateFin               DateTime
+  totalDossiersEntrants Int
+  totalDossiersTraites  Int
+  tauxTraitement        Float
+  delaiMoyenTraitement  Float
+  statsCoordination     Json
+  statsUtilisateurs     Json
+  dateGeneration        DateTime       @default(now())
+  estAutomatique        Boolean        @default(true)
+  generePar             String?
+  statsTypesDossier     Json
+  tauxRespectDelais     Float
+  titre                 String
+  totalDossiersEnRetard Int
+
+  @@index([dateDebut, dateFin])
+  @@index([periode])
+  @@map("rapports_performance")
+}
+
+model JournalAudit {
+  id               String      @id @default(cuid())
+  action           String
+  entite           String
+  entiteId         String?
+  utilisateurId    String
+  adresseIP        String?
+  agentUtilisateur String?
+  dateCreation     DateTime    @default(now())
+  messageErreur    String?
+  reussi           Boolean     @default(true)
+  utilisateur      Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+
+  @@index([dateCreation])
+  @@index([entite, entiteId])
+  @@index([utilisateurId])
+  @@index([action])
+  @@map("journal_audit")
+}
+
+model Sauvegarde {
+  id             String         @id @default(cuid())
+  cheminFichier  String
+  taille         BigInt
+  typeSauvegarde TypeSauvegarde
+  reussi         Boolean        @default(true)
+  messageErreur  String?
+  dateCreation   DateTime       @default(now())
+  dateDebut      DateTime?
+  dateFin        DateTime?
+
+  @@index([dateCreation])
+  @@index([typeSauvegarde])
+  @@map("sauvegardes")
+}
+
+model Evenement {
+  id              String    @id @default(cuid())
+  titre           String
+  description     String?
+  dateDebut       DateTime
+  dateFin         DateTime?
+  typeEvenement   TypeEvenement
+  priorite        PrioriteEvenement @default(MOYENNE)
+  lieu            String?
+  participantsIds String[]  
+  coordinationId  String?
+  createurId      String
+  estAnnule       Boolean   @default(false)
+  rappel          Boolean   @default(true)
+  dateCreation    DateTime  @default(now())
+  dateMiseAJour   DateTime  @updatedAt
+
+  createur      Utilisateur  @relation("EvenementsCreateur", fields: [createurId], references: [id], onDelete: Cascade)
+  coordination  Coordination? @relation("EvenementsCoordination", fields: [coordinationId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@index([dateDebut])
+  @@index([typeEvenement])
+  @@index([coordinationId])
+  @@map("evenements")
+}
+
+// =======================
+// ENUMS COMPLETS
+// =======================
+
+enum RoleUtilisateur {
+  SUPER_ADMIN
+  DIRECTEUR_CABINET
+  MINISTRE_FINANCES
+  CONSEILLER
+  CHARGE_ETUDES
+  AGENT_RECEPTION
+}
+
+enum TypeExpediteur {
+  CITOYEN
+  ENTREPRISE
+  ONG
+  COMMERCANT
+  AUTRE
+  ADMINISTRATION
+}
+
+enum StatutDossier {
+  ATTENTE_ATTRIBUTION 
+  ATTRIBUE
+  EN_TRAITEMENT
+  EN_VALIDATION
+  VALIDE
+  CLOTURE
+  REJETE
+  ARCHIVE
+}
+
+enum PrioriteDossier {
+  URGENT
+  ELEVEE
+  NORMAL
+  BASSE
+}
+
+enum TypeRecommandation {
+  APPROBATION
+  REJET
+  MODIFICATION
+  COMPLEMENTS_REQUIS
+  INFORMATION_PURE
+  TRANSFERT
+}
+
+enum TypeDocument {
+  ACCUSE_RECEPTION
+  NOTE_TECHNIQUE
+  NOTE_INFORMATION
+  PROPOSITION_ARRETE
+  DECISION_FINALE
+  AUTRE
+  RAPPORT_ANALYSE
+  COURRIER_SORTANT
+}
+
+enum TypeActionTraitement {
+  CREATION_DOSSIER
+  ATTRIBUTION
+  PRISE_EN_CHARGE
+  ANALYSE
+  RECHERCHE
+  REDACTION
+  CONSULTATION
+  SOUMISSION_VALIDATION
+  VALIDATION
+  REJET
+  MODIFICATION
+  CLOTURE
+  RELANCE
+  TRANSFERT
+  ARCHIVAGE
+  UPLOAD_DOCUMENT
+}
+
+enum TypeNotification {
+  NOUVEAU_DOSSIER
+  ATTRIBUTION
+  RETARD_ATTRIBUTION
+  RETARD_TRAITEMENT
+  VALIDATION_REQUISE
+  RAPPEL_ECHEANCE
+  DOSSIER_CLOTURE
+  URGENCE
+  RELANCE_AUTOMATIQUE
+  ALERTE_PERFORMANCE
+  NOUVEAU_COMMENTAIRE
+  CHANGEMENT_STATUT
+  ACCUSE_RECEPTION
+}
+
+enum NiveauUrgence {
+  BAS
+  MOYEN
+  ELEVE
+  CRITIQUE
+}
+
+enum PeriodeRapport {
+  QUOTIDIEN
+  HEBDOMADAIRE
+  MENSUEL
+  TRIMESTRIEL
+  ANNUEL
+}
+
+enum TypeSauvegarde {
+  COMPLETE
+  DIFFERENTIELLE
+  JOURNALIERE
+}
+
+enum TypeCourrier {
+  ENTRANT
+  SORTANT
+}
+
+enum StatutCourrier {
+  EN_ATTENTE
+  ENREGISTRE
+  TRAITE
+  ARCHIVE
+}
+
+enum PrioriteCourrier {
+  URGENT
+  NORMAL
+  FAIBLE
+}
+
+enum TypeDocumentCourrier {
+  ORIGINAL
+  COPIE
+  ACCUSE_RECEPTION
+  ANNEXE
+}
+
+enum StatutArchivage {
+  ARCHIVE
+  DESTRUCTIBLE
+  CONSERVE
+  HISTORIQUE
+  RESTAURE
+}
+
+enum TypeEvenement {
+  REUNION
+  ECHEANCE
+  AUDIT
+  RAPPORT
+  FORMATION
+  VISITE
+  AUTRE
+}
+
+enum PrioriteEvenement {
+  HAUTE
+  MOYENNE
+  BASSE
+}
